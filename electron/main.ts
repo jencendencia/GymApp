@@ -3139,20 +3139,59 @@ if (deserialized.payments) insertRows('payments', deserialized.payments)
 
   // ── License Activation ──
   // How long an activated app may run without reaching the license server.
-  const OFFLINE_GRACE_DAYS = 3
+  const OFFLINE_GRACE_DAYS = 7
   const OFFLINE_GRACE_MS = OFFLINE_GRACE_DAYS * 24 * 60 * 60 * 1000
+
+  const LICENSE_SERVER_URL = 'https://dtr-license-server.jencendencia.workers.dev/validate'
+
+  // Ask the license server whether this key may run on this machine. A failed
+  // request is retried once: the app checks the license at launch, which is
+  // often before Windows has reconnected Wi-Fi, and a single miss would
+  // otherwise count as a day without validation.
+  async function requestLicenseValidation(
+    key: string,
+    machineId: string
+  ): Promise<{ ok: true; data: { valid?: boolean; message?: string } } | { ok: false; reason: string }> {
+    let reason = 'unknown error'
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 8000)
+      try {
+        const response = await fetch(LICENSE_SERVER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, machineId }),
+          signal: controller.signal,
+        })
+        return { ok: true, data: await response.json() as { valid?: boolean; message?: string } }
+      } catch (error: any) {
+        reason = error?.name === 'AbortError' ? 'request timed out' : (error?.message || String(error))
+        // Only spend a second attempt when the OS believes it is online — an
+        // offline PC should fall straight through to the grace-period path.
+        if (attempt === 0 && net.isOnline()) {
+          await new Promise((resolve) => setTimeout(resolve, 1000))
+        } else {
+          break
+        }
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    // Logged so a locked-out client can be diagnosed from its log file.
+    logMain('warn', 'License server unreachable', { reason })
+    return { ok: false, reason }
+  }
 
   ipcMain.handle('validate-license', async (_, licenseKey: string) => {
     try {
       const machineId = getMachineId()
 
-      const response = await fetch('https://dtr-license-server.jencendencia.workers.dev/validate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: licenseKey, machineId }),
-      })
+      const result = await requestLicenseValidation(licenseKey, machineId)
+      if (!result.ok) {
+        return { valid: false, message: 'Could not connect to license server. Check your internet connection.' }
+      }
 
-      const data = await response.json() as { valid: boolean; message: string }
+      const data = result.data
 
       if (data.valid) {
         // Save license info to settings
@@ -3180,62 +3219,58 @@ if (deserialized.payments) insertRows('payments', deserialized.payments)
 
       // No license stored, or this machine isn't the one the key was activated on
       if (!keyRow?.value || machineRow?.value !== currentMachineId) {
-        return { activated: false, machineId: currentMachineId, storedMachineId: machineRow?.value || null }
-      }
-
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 8000)
-
-      let data: { valid?: boolean; message?: string } = {}
-      try {
-        // Re-validate the key on every launch so revoked keys lock the app out.
-        const response = await fetch('https://dtr-license-server.jencendencia.workers.dev/validate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: keyRow.value, machineId: machineRow.value }),
-          signal: controller.signal,
-        })
-        data = await response.json() as { valid: boolean; message: string }
-      } catch {
-        // No server response (offline / timed out): allow within the grace period.
-        // If this is the first launch since the app update, start the grace window
-        // now so existing clients are never locked out the moment they update.
-        const lastRow = db?.prepare('SELECT value FROM settings WHERE key = ?').get('last_validated_at') as any
-        const lastValidated = lastRow?.value ? new Date(lastRow.value).getTime() : Date.now()
-        if (Date.now() - lastValidated < OFFLINE_GRACE_MS) {
-          // Stamp once only when the reference is missing (first launch after the
-          // update) — otherwise the grace window would slide forever for clients
-          // who open the app offline regularly, and they'd never be locked out.
-          if (!lastRow?.value) {
-            db?.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('last_validated_at', new Date().toISOString())
-          }
-          return { activated: true, machineId: currentMachineId, storedMachineId: machineRow.value }
-        }
         return {
           activated: false,
+          hasStoredLicense: false,
+          machineId: currentMachineId,
+          storedMachineId: machineRow?.value || null,
+        }
+      }
+
+      // Re-validate the key on every launch so revoked keys lock the app out.
+      const result = await requestLicenseValidation(keyRow.value, machineRow.value)
+
+      if (result.ok) {
+        if (result.data.valid) {
+          // Refresh the offline-grace timestamp so paying clients stay unlocked.
+          db?.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('last_validated_at', new Date().toISOString())
+          return { activated: true, hasStoredLicense: true, machineId: currentMachineId, storedMachineId: machineRow.value }
+        }
+        // Server reached and rejected this key (revoked / expired / over device limit)
+        return {
+          activated: false,
+          hasStoredLicense: true,
           machineId: currentMachineId,
           storedMachineId: machineRow.value,
-          message: 'Cannot reach the activation server and the offline grace period has expired. Please check your internet connection.',
+          message: result.data.message || 'This license key is no longer valid.',
         }
-      } finally {
-        clearTimeout(timeout)
       }
 
-      if (data.valid) {
-        // Refresh the offline-grace timestamp so paying clients stay unlocked.
-        db?.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('last_validated_at', new Date().toISOString())
-        return { activated: true, machineId: currentMachineId, storedMachineId: machineRow.value }
+      // No server response (offline / timed out): allow within the grace period.
+      const lastRow = db?.prepare('SELECT value FROM settings WHERE key = ?').get('last_validated_at') as any
+      const parsedLast = lastRow?.value ? new Date(lastRow.value).getTime() : NaN
+      const lastValidated = Number.isFinite(parsedLast) ? parsedLast : Date.now()
+      if (Date.now() - lastValidated < OFFLINE_GRACE_MS) {
+        // Stamp once only when the reference is missing or unreadable (first
+        // launch after the app update, or a backup restore) so existing clients
+        // are never locked out on the spot. Otherwise the grace window would
+        // slide forever for clients who open the app offline regularly, and they'd
+        // never be locked out.
+        if (!Number.isFinite(parsedLast)) {
+          db?.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('last_validated_at', new Date().toISOString())
+        }
+        return { activated: true, hasStoredLicense: true, machineId: currentMachineId, storedMachineId: machineRow.value }
       }
-
-      // Server reached and rejected this key (revoked / expired / over device limit)
       return {
         activated: false,
+        hasStoredLicense: true,
         machineId: currentMachineId,
         storedMachineId: machineRow.value,
-        message: data.message || 'This license key is no longer valid.',
+        message: 'Cannot reach the activation server and the offline grace period has expired. Please check your internet connection.',
       }
-    } catch (error) {
-      return { activated: false, machineId: null, storedMachineId: null }
+    } catch (error: any) {
+      logMain('error', 'License check failed', { error: error?.message || String(error) })
+      return { activated: false, hasStoredLicense: false, machineId: null, storedMachineId: null }
     }
   })
 

@@ -197,6 +197,32 @@
   text-decoration: underline;
 }
 
+/* Retry a failed check when a license is already activated on this computer */
+.activation-retry {
+  width: 100%;
+  padding: 12px 24px;
+  margin-bottom: 16px;
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent, #58cc7c);
+  background: transparent;
+  border: 1px solid var(--accent, #58cc7c);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.activation-retry:hover:not(:disabled) {
+  color: #0e1015;
+  background: var(--accent, #58cc7c);
+}
+
+.activation-retry:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
 /* Spinner */
 .spinner-sm {
   width: 16px;

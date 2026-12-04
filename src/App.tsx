@@ -36,6 +36,7 @@ const isKioskMode = () => {
 function App() {
   const [activated, setActivated] = useState<boolean | null>(null)
   const [activationMessage, setActivationMessage] = useState('')
+  const [licenseStored, setLicenseStored] = useState(false)
   const [loggedInUser, setLoggedInUser] = useState<StaffUser | null>(null)
   const [activeScreen, setActiveScreen] = useState<Screen>('kiosk')
   const [appName, setAppName] = useState('REPCHECK')
@@ -118,11 +119,20 @@ function App() {
     try {
       const info = await window.electronAPI.getLicenseInfo()
       setActivated(info.activated)
+      setLicenseStored(!!info.hasStoredLicense)
       if (!info.activated && info.message) setActivationMessage(info.message)
     } catch {
       // If electronAPI not available, assume activated (e.g. in browser dev mode)
       setActivated(true)
     }
+  }
+
+  // Re-check the license without restarting: a launch that ran before Windows
+  // reconnected the network leaves the app locked even though the key is valid.
+  const retryActivation = async () => {
+    setActivated(null)
+    setActivationMessage('')
+    await checkActivation()
   }
 
   const loadAppName = async () => {
@@ -259,7 +269,7 @@ function App() {
     return (
       <SettingsProvider>
         <div className="app">
-          <Activation initialMessage={activationMessage} />
+          <Activation initialMessage={activationMessage} licenseStored={licenseStored} onRetry={retryActivation} />
         </div>
       </SettingsProvider>
     )

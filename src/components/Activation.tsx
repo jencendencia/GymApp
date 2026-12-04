@@ -1,7 +1,15 @@
 import React, { useState, useEffect } from 'react'
 import './Activation.css'
 
-function Activation({ initialMessage = '' }: { initialMessage?: string }) {
+function Activation({
+  initialMessage = '',
+  licenseStored = false,
+  onRetry,
+}: {
+  initialMessage?: string
+  licenseStored?: boolean
+  onRetry?: () => void
+}) {
   const [licenseKey, setLicenseKey] = useState('')
   const [status, setStatus] = useState<'idle' | 'validating' | 'success' | 'error'>(initialMessage ? 'error' : 'idle')
   const [message, setMessage] = useState(initialMessage)
@@ -21,6 +29,15 @@ function Activation({ initialMessage = '' }: { initialMessage?: string }) {
     }
     load()
   }, [])
+
+  // The app may have launched before Windows reconnected the network. Re-check
+  // as soon as connectivity returns instead of leaving the operator locked out
+  // until they restart.
+  useEffect(() => {
+    if (!licenseStored || !onRetry) return
+    window.addEventListener('online', onRetry)
+    return () => window.removeEventListener('online', onRetry)
+  }, [licenseStored, onRetry])
 
   const handleActivate = async () => {
     const trimmed = licenseKey.trim()
@@ -80,7 +97,11 @@ function Activation({ initialMessage = '' }: { initialMessage?: string }) {
 
         {/* Title */}
         <h1 className="activation-title">{appName}</h1>
-        <p className="activation-subtitle">Activate your license to continue</p>
+        <p className="activation-subtitle">
+          {licenseStored
+            ? 'The license server could not be reached from this computer.'
+            : 'Activate your license to continue'}
+        </p>
 
         {/* Input */}
         <div className="activation-input-group">
@@ -131,6 +152,14 @@ function Activation({ initialMessage = '' }: { initialMessage?: string }) {
             )}
             {message}
           </div>
+        )}
+
+        {/* Already activated on this computer but the check failed — retry
+            without retyping the key or restarting the app. */}
+        {licenseStored && onRetry && (
+          <button className="activation-retry" onClick={onRetry} disabled={status === 'validating'}>
+            Try connecting again
+          </button>
         )}
 
         {/* Info */}
