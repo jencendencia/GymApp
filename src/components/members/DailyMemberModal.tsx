@@ -107,7 +107,6 @@ function DailyMemberModal({ plans, coaches, waiverTemplates, captureFinger, onCr
         balance: (selectedPlan.price || 0) + coachFee,
         waiver_agreed_at: waiverAgreedAt || new Date().toISOString(),
         waiver_template_id: waiverTemplate?.id,
-        auto_renew: 0,
       })
       const newNumericId = result?.lastInsertRowid ? Number(result.lastInsertRowid) : 0
       if (!newNumericId) throw new Error('Failed to create the daily member.')

@@ -539,7 +539,8 @@ function initDatabase() {
     { table: 'coaches', column: 'archived', def: 'INTEGER DEFAULT 0' },
     { table: 'payments', column: 'status', def: "TEXT DEFAULT 'completed'" },
     { table: 'payments', column: 'note', def: 'TEXT DEFAULT NULL' },
-    // P2 5.2: auto-renew flag — renews the plan automatically on expiry
+    // Legacy P2 5.2 auto-renew column — the feature was removed; the column is
+    // kept so backups taken before the removal still restore cleanly
     { table: 'members', column: 'auto_renew', def: 'INTEGER DEFAULT 0' },
     // P2 5.8: referral rewards — who referred this member + reward points balance
     { table: 'members', column: 'referrer_id', def: 'INTEGER DEFAULT NULL' },
@@ -1066,52 +1067,13 @@ function setupKioskAutoLaunch() {
   })
 }
 
-// ── Auto-renewal (P2 5.2): members flagged auto_renew are renewed automatically ──
-// When a member's plan lapses and they have auto-renew enabled + a plan with a duration,
-// a renewal payment is recorded and the plan_end is extended. Runs inside autoExpireMembers.
-function processAutoRenewals() {
-  const due = db?.prepare(`
-    SELECT m.id, m.member_id, m.name, m.plan_end, p.duration_days, p.price, p.id as plan_id
-    FROM members m
-    LEFT JOIN plans p ON m.plan_id = p.id
-    WHERE m.auto_renew = 1 AND m.status = 'active' AND m.archived = 0
-      AND m.plan_end IS NOT NULL AND m.plan_end != '' AND m.plan_end < date('now', 'localtime')
-      AND p.duration_days IS NOT NULL AND p.duration_days > 0
-  `).all() as any[] || []
-  for (const m of due) {
-    try {
-      const start = m.plan_end
-      const end = addDays(start, m.duration_days)
-      // Record the renewal payment (method 'auto') and extend the plan
-      const pres = db?.prepare(`INSERT INTO payments (member_id, amount, type, plan_id, payment_method, status, note)
-        VALUES (?, ?, 'renewal', ?, 'auto', 'completed', ?)`)
-        .run(m.id, m.price, m.plan_id, `Auto-renewed from ${start}`)
-      db?.prepare(`UPDATE members SET plan_start = ?, plan_end = ?, sessions_used = 0, status = 'active' WHERE id = ?`)
-        .run(start, end, m.id)
-      db?.prepare(`INSERT INTO activity_logs (action, entity_type, entity_id, details, user)
-        VALUES ('auto_renewal', 'member', ?, ?, 'system')`)
-        .run(m.id, JSON.stringify({ member_name: m.name, plan_end: end, amount: m.price }))
-      logMain('info', 'Auto-renewed member', { id: m.id, name: m.name, newEnd: end })
-      // Payment receipts for auto-renewals too (email + SMS, both channel-gated)
-      if (pres?.lastInsertRowid) {
-        sendPaymentReceiptNotifications(Number(pres.lastInsertRowid)).catch(() => {})
-      }
-    } catch (error: any) {
-      logMain('error', 'Auto-renewal failed', { id: m.id, error: error.message })
-    }
-  }
-}
-
 // Auto-expire members whose plan_end has passed (local-time aware)
 function autoExpireMembers() {
-  // Renew auto-renew members first so they stay active (P2 5.2)
-  processAutoRenewals()
   // Resume frozen plans whose freeze period has ended (P3)
   resumeExpiredFreezes()
   db?.prepare(`
     UPDATE members SET status = 'expired'
     WHERE plan_end IS NOT NULL AND plan_end < date('now', 'localtime') AND status = 'active' AND archived = 0
-      AND (auto_renew IS NULL OR auto_renew = 0)
   `).run()
 }
 
@@ -1653,8 +1615,8 @@ function setupIPC() {
     // P1 4.5: persist a base64 photo to disk, store the repcheck-photo:// URL in the DB
     const photoUrl = savePhotoToDisk(member.photo)
     const res = db?.prepare(`
-      INSERT INTO members (member_id, name, email, phone, photo, emergency_contact, emergency_phone, plan_id, plan_start, plan_end, height, weight, birthday, coach_id, coaching_start, coaching_end, coach_fee_type, balance, waiver_agreed_at, waiver_template_id, auto_renew, referrer_id, is_member)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO members (member_id, name, email, phone, photo, emergency_contact, emergency_phone, plan_id, plan_start, plan_end, height, weight, birthday, coach_id, coaching_start, coaching_end, coach_fee_type, balance, waiver_agreed_at, waiver_template_id, referrer_id, is_member)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       member.member_id,
       member.name,
@@ -1676,7 +1638,6 @@ function setupIPC() {
       member.balance,
       member.waiver_agreed_at || null,
       member.waiver_template_id ?? null,
-      member.auto_renew ? 1 : 0,
       member.referrer_id || null,
       member.is_member ? 1 : 0
     )
@@ -1743,7 +1704,7 @@ function setupIPC() {
     // P1 4.5: persist a base64 photo to disk, store the repcheck-photo:// URL in the DB
     const photoUrl = savePhotoToDisk(member.photo)
     const res = db?.prepare(`
-      UPDATE members SET name = ?, email = ?, phone = ?, photo = ?, emergency_contact = ?, emergency_phone = ?, plan_id = ?, plan_start = ?, plan_end = ?, height = ?, weight = ?, birthday = ?, coach_id = ?, coaching_start = ?, coaching_end = ?, coach_fee_type = COALESCE(?, coach_fee_type), balance = ?, status = ?, waiver_agreed_at = COALESCE(?, waiver_agreed_at), waiver_template_id = COALESCE(?, waiver_template_id), sessions_used = COALESCE(?, sessions_used), auto_renew = COALESCE(?, auto_renew), is_member = COALESCE(?, is_member)
+      UPDATE members SET name = ?, email = ?, phone = ?, photo = ?, emergency_contact = ?, emergency_phone = ?, plan_id = ?, plan_start = ?, plan_end = ?, height = ?, weight = ?, birthday = ?, coach_id = ?, coaching_start = ?, coaching_end = ?, coach_fee_type = COALESCE(?, coach_fee_type), balance = ?, status = ?, waiver_agreed_at = COALESCE(?, waiver_agreed_at), waiver_template_id = COALESCE(?, waiver_template_id), sessions_used = COALESCE(?, sessions_used), is_member = COALESCE(?, is_member)
       WHERE id = ?
     `).run(
       member.name,
@@ -1767,7 +1728,6 @@ function setupIPC() {
       member.waiver_agreed_at || null,
       member.waiver_template_id ?? undefined,
       member.sessions_used ?? undefined,
-      member.auto_renew === undefined ? undefined : (member.auto_renew ? 1 : 0),
       // P4: membership registration flag (undefined = unchanged in edit mode)
       member.is_member === undefined ? undefined : (member.is_member ? 1 : 0),
       id

@@ -233,7 +233,6 @@ export interface Member {
   created_at: string
   waiver_agreed_at?: string
   waiver_template_id?: number
-  auto_renew?: number
   plan_name?: string
   coach_name?: string
   plan_type?: string
@@ -274,7 +273,6 @@ export interface CreateMemberInput {
   balance?: number
   waiver_agreed_at?: string
   waiver_template_id?: number
-  auto_renew?: number
   /** Member who referred this member — referrer earns 20 reward points (P2 5.8). */
   referrer_id?: number
   /** P4: membership registration — the client opted in as a gym member ("Is a Member") */
@@ -303,7 +301,6 @@ export interface UpdateMemberInput {
   waiver_agreed_at?: string
   waiver_template_id?: number
   sessions_used?: number
-  auto_renew?: number
   /** P4: membership registration — the client opted in as a gym member ("Is a Member") */
   is_member?: number
 }

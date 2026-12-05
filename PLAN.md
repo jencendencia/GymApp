@@ -135,7 +135,6 @@ IPC errors mostly `throw` to the renderer; some pages swallow errors silently. N
 - **Member ID cards** — printable ID card generator (photo, member ID, plan, expiry, QR).
 
 ### ✨ 5.2 Billing & Payments
-- **Recurring/auto-renewal** — "renew at end of plan" flag + due-date reminders; auto-create renewal payment on plan end.
 - **Renewal reminders** — SMS/email to members expiring in 3/1 days (SMTP already exists for email; add SMS via a provider like Semaphore/Chikka for PH or Twilio).
 - **Payment methods** — preset list (cash, GCash, Maya, card) instead of free-text; receipts/printable invoices per payment.
 - **Partial payments & installments** — record "paid so far" vs remaining balance (balance field already exists).

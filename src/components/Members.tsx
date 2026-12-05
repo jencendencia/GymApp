@@ -102,9 +102,6 @@ function Members({ currentUser, initialSearch, onSearchConsumed }: { currentUser
     transaction_ref: '',
   })
 
-  // P2 5.2: auto-renew flag (New Plan renewal modal only — membership itself never expires)
-  const [newPlanAutoRenew, setNewPlanAutoRenew] = useState(false)
-
   // P4: membership registration — the client opts in as a gym member at enrollment
   const [formIsMember, setFormIsMember] = useState(false)
 
@@ -476,8 +473,6 @@ function Members({ currentUser, initialSearch, onSearchConsumed }: { currentUser
         // cost via the form's balance auto-fill, and the membership cost is collected
         // together with the plan payment below.
         is_member: formIsMember ? 1 : 0,
-        // Membership never expires — no auto-renew option at enrollment
-        auto_renew: 0,
       })
 
       // P2 5.8: the referrer's +20 reward points were granted by the backend on
@@ -779,7 +774,6 @@ function Members({ currentUser, initialSearch, onSearchConsumed }: { currentUser
       plan_end: finalEnd,
     })
     setNewPlanPayment({ amount: 0, payment_method: 'cash', transaction_ref: '' })
-    setNewPlanAutoRenew(!!member.auto_renew)
     // Initialize waiver state based on existing member waiver
     setRenewWaiverAgreed(!!member.waiver_agreed_at)
     setRenewWaiverAgreedAt(member.waiver_agreed_at || null)
@@ -853,7 +847,6 @@ function Members({ currentUser, initialSearch, onSearchConsumed }: { currentUser
         // otherwise sessions_used carries over and a returning pack member would
         // silently lose sessions (mirrors the kiosk renewal flow).
         sessions_used: 0,
-        auto_renew: newPlanAutoRenew ? 1 : 0,
         waiver_agreed_at: (!newPlanMember.waiver_agreed_at && renewWaiverAgreed && renewWaiverAgreedAt)
           ? renewWaiverAgreedAt
           : undefined,
@@ -1333,8 +1326,6 @@ function Members({ currentUser, initialSearch, onSearchConsumed }: { currentUser
           missing={newPlanMissing}
           onDataChange={setNewPlanData}
           onPaymentChange={setNewPlanPayment}
-          autoRenew={newPlanAutoRenew}
-          onAutoRenewChange={setNewPlanAutoRenew}
           onWaiverAgree={() => {
             setRenewWaiverAgreed(true)
             const now = new Date().toISOString()
@@ -1545,7 +1536,6 @@ function Members({ currentUser, initialSearch, onSearchConsumed }: { currentUser
                   ['Coaching Fee Type', infoMember.coach_id
                     ? (infoMember.coach_fee_type === 'daily' ? 'Daily (sessions)' : 'Monthly')
                     : '—'],
-                  ['Auto-Renew', infoMember.auto_renew ? 'On' : 'Off'],
                   ['Waiver', infoMember.waiver_agreed_at
                     ? `Signed ${new Date(infoMember.waiver_agreed_at.replace(' ', 'T')).toLocaleDateString()}`
                     : 'Not signed'],

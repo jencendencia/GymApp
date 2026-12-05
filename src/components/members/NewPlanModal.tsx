@@ -24,7 +24,6 @@ interface NewPlanModalProps {
   plans: Plan[]
   data: NewPlanData
   payment: NewPlanPayment
-  autoRenew: boolean
   waiverAgreed: boolean
   waiverAgreedAt: string | null
   waiverTemplates: WaiverTemplate[]
@@ -35,7 +34,6 @@ interface NewPlanModalProps {
   missing: string[]
   onDataChange: (data: NewPlanData) => void
   onPaymentChange: (payment: NewPlanPayment) => void
-  onAutoRenewChange: (autoRenew: boolean) => void
   /** Parent records waiver agreement (timestamp + activity log) and this closes the modal. */
   onWaiverAgree: () => void
   onSubmit: () => void
@@ -44,7 +42,7 @@ interface NewPlanModalProps {
 
 /** New Plan / renewal modal — plan select, waiver, and payment (P2 6.6). */
 function NewPlanModal(props: NewPlanModalProps) {
-  const { member, plans, data, payment, autoRenew, waiverAgreed, waiverAgreedAt, waiverTemplates, waiverTemplateId, onWaiverTemplateChange, validationAttempted, shakeKey, missing } = props
+  const { member, plans, data, payment, waiverAgreed, waiverAgreedAt, waiverTemplates, waiverTemplateId, onWaiverTemplateChange, validationAttempted, shakeKey, missing } = props
   const planRef = useRef<HTMLSelectElement>(null)
   const paymentRef = useRef<HTMLInputElement>(null)
   const txnRef = useRef<HTMLInputElement>(null)
@@ -150,19 +148,6 @@ function NewPlanModal(props: NewPlanModalProps) {
                 <span className="field-hint">Session packs don't expire by time — valid until all sessions are used.</span>
               )}
             </div>            </div>
-
-            {/* P2 5.2: auto-renew toggle */}
-            <div className="newplan-auto-renew">
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={autoRenew}
-                  onChange={(e) => props.onAutoRenewChange(e.target.checked)}
-                />
-                <span>Auto-renew when this plan expires</span>
-              </label>
-              <p className="field-hint">When enabled, REPCHECK automatically starts a new term at expiry and records a renewal payment.</p>
-            </div>
 
           {/* ── Waiver Section (Renewal) ── */}
           <div className="newplan-waiver-section">
