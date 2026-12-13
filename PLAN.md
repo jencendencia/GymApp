@@ -135,7 +135,7 @@ IPC errors mostly `throw` to the renderer; some pages swallow errors silently. N
 - **Member ID cards** — printable ID card generator (photo, member ID, plan, expiry, QR).
 
 ### ✨ 5.2 Billing & Payments
-- **Renewal reminders** — SMS/email to members expiring in 3/1 days (SMTP already exists for email; add SMS via a provider like Semaphore/Chikka for PH or Twilio).
+- **Renewal reminders** — SMS/email to members expiring in 3/1 days (SMTP already exists for email; SMS goes through a GSM modem with a SIM card — SIMCom A7670E).
 - **Payment methods** — preset list (cash, GCash, Maya, card) instead of free-text; receipts/printable invoices per payment.
 - **Partial payments & installments** — record "paid so far" vs remaining balance (balance field already exists).
 - **Refunds / void** — mark a payment voided/refunded with reason + audit trail.
@@ -154,7 +154,7 @@ IPC errors mostly `throw` to the renderer; some pages swallow errors silently. N
 
 ### ✨ 5.5 Communication
 - **Email templates** — welcome email on enrollment, expiry reminders, receipt emails (SMTP is already configured; just add templates + triggers).
-- **SMS notifications** — via PH providers (Semaphore/Chikka) or Twilio; reminders + promos.
+- **SMS notifications** — through a GSM modem with a SIM card (SIMCom A7670E); reminders + promos.
 - **In-app notifications** — expiring members, low balance, new check-in (hook into `enableNotifications`).
 
 ### ✨ 5.6 Admin & Ops

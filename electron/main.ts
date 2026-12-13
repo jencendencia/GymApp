@@ -226,7 +226,7 @@ function verifyPassword(password: string, stored: string | null | undefined): bo
 // so a copied database file doesn't leak credentials. Values are prefixed so we can
 // distinguish ciphertext from legacy plaintext and from non-secret settings.
 const SECRET_PREFIX = 'enc:v1:'
-const SECRET_KEYS = new Set(['smtpPass', 'reportOwnerEmail', 'backupPassword', 'cloudApiKey', 'cloudApiUsername'])
+const SECRET_KEYS = new Set(['smtpPass', 'reportOwnerEmail', 'backupPassword'])
 
 function isSecretSetting(key: string): boolean {
   return SECRET_KEYS.has(key)
@@ -497,7 +497,7 @@ function initDatabase() {
       checked_out_at DATETIME DEFAULT NULL
     );
 
-    -- Cloud SMS outbox (PhilSMS — PHILSMS_SETUP_GUIDE.md). Messages are queued
+    -- SMS outbox (GSM modem — GSM_MODEM_SETUP_GUIDE.md). Messages are queued
     -- PENDING and the queue worker sends them (retries up to 5x, then FAILED).
     CREATE TABLE IF NOT EXISTS sms_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -595,14 +595,11 @@ function initDatabase() {
     logMain('info', 'Default admin user created (admin/admin)')
   }
 
-  // Optional env seeding for cloud SMS (PhilSMS / Semaphore / Telnyx / ClickSend) —
-  // CLOUD_PROVIDER / CLOUD_API_KEY / CLOUD_API_USERNAME / CLOUD_SENDER are used
-  // as defaults until changed in Settings.
+  // Optional env seeding for the GSM modem — GSM_PORT / GSM_BAUD are used as
+  // defaults until changed in Settings.
   const envSeed: [string, string | undefined][] = [
-    ['cloudProvider', process.env.CLOUD_PROVIDER],
-    ['cloudApiKey', process.env.CLOUD_API_KEY],
-    ['cloudApiUsername', process.env.CLOUD_API_USERNAME],
-    ['cloudSender', process.env.CLOUD_SENDER],
+    ['gsmPort', process.env.GSM_PORT],
+    ['gsmBaud', process.env.GSM_BAUD],
   ]
   for (const [key, value] of envSeed) {
     if (!value) continue
@@ -2484,12 +2481,20 @@ function setupIPC() {
     insertMany(Object.entries(settings))
   })
 
-  // ── Cloud SMS (PhilSMS — PHILSMS_SETUP_GUIDE.md) ──
+  // ── SMS (GSM modem — GSM_MODEM_SETUP_GUIDE.md) ──
+  ipcMain.handle('list-sms-ports', async () => {
+    try {
+      return await sms.listSmsPorts()
+    } catch {
+      return []
+    }
+  })
+
   ipcMain.handle('verify-sms', async () => {
     try {
       return await sms.refreshSmsStatus()
     } catch (error: any) {
-      return { verified: false, kind: 'error', balance: null, message: error.message, checkedAt: Date.now() }
+      return { verified: false, kind: 'error', message: error.message, checkedAt: Date.now() }
     }
   })
 
@@ -3429,7 +3434,7 @@ if (deserialized.payments) insertRows('payments', deserialized.payments)
   })
 
   // ── Renewal reminders (deduplicated per channel via reminders table) ──
-  // Email goes to members expiring within 7 days; SMS (PhilSMS) to members
+  // Email goes to members expiring within 7 days; SMS (GSM modem) to members
   // expiring within 3 days. Each channel has its own dedup (reminders table),
   // so a member who already got an email can still get an SMS and vice versa.
   // Implementation shared with the automatic daily scheduler (below).
@@ -3529,7 +3534,7 @@ function setupAutoUpdater() {
 
 // ── Renewal reminders — single implementation shared by the manual Reports
 // button and the automatic daily scheduler ──
-// Email goes to members expiring within 7 days; SMS (PhilSMS) to members
+// Email goes to members expiring within 7 days; SMS (GSM modem) to members
 // expiring within 3 days. Each channel has its own dedup (reminders table),
 // so a member who already got an email can still get an SMS and vice versa.
 // SMS is queued through the same worker as payment receipts, so the
@@ -3612,7 +3617,7 @@ async function runRenewalReminders() {
       transport.close()
     }
 
-    // ── SMS pass (PhilSMS — gated on the delivery channel) ──
+    // ── SMS pass (GSM modem — gated on the delivery channel) ──
     let smsSent = 0
     let smsSkipped = 0
     if (sms.getSmsConfig().channel !== 'off') {
@@ -3635,9 +3640,9 @@ async function runRenewalReminders() {
         }
         // Dedupe per channel: skip if an SMS reminder was queued in the last
         // 7 days. NOTE: the row is recorded at QUEUE time — if the worker later
-        // flags the message FAILED (no credits, sender ID unapproved), retry it
-        // from the SMS outbox in Settings; it won't be re-queued automatically
-        // until the 7-day window passes.
+        // flags the message FAILED (no SIM load, modem unplugged, no signal),
+        // retry it from the SMS outbox in Settings; it won't be re-queued
+        // automatically until the 7-day window passes.
         const recent = db?.prepare(`
           SELECT COUNT(*) as count FROM reminders
           WHERE member_id = ? AND type = 'renewal_reminder' AND channel = 'sms' AND sent_at >= datetime('now', '-7 days')
@@ -3830,7 +3835,7 @@ app.whenReady().then(async () => {
     console.log('Auto-report scheduler started')
     setupAutoRenewalReminders()
     console.log('Auto-renewal-reminder scheduler started')
-    // Cloud SMS (PhilSMS): delivery queue worker + periodic gateway verification
+    // SMS (GSM modem): delivery queue worker + periodic modem check
     if (db) {
       sms.startSmsQueueWorker(db)
       sms.startSmsVerifier(db)

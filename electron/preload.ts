@@ -138,7 +138,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveSetting: (key: string, value: string) => ipcRenderer.invoke('save-setting', key, value),
   saveSettings: (settings: Record<string, string>) => ipcRenderer.invoke('save-settings', settings),
 
-  // Cloud SMS (PhilSMS)
+  // SMS (GSM modem with a SIM card)
+  listSmsPorts: () => ipcRenderer.invoke('list-sms-ports'),
   verifySms: () => ipcRenderer.invoke('verify-sms'),
   getSmsStatus: () => ipcRenderer.invoke('get-sms-status'),
   sendTestSms: (recipient: string) => ipcRenderer.invoke('send-test-sms', recipient),

@@ -1742,7 +1742,7 @@
   }
 }
 
-/* ── SMS gateway status chip (PhilSMS — PHILSMS_SETUP_GUIDE.md) ── */
+/* ── SMS modem status chip (GSM_MODEM_SETUP_GUIDE.md) ── */
 .kiosk-sms-chip {
   position: fixed;
   bottom: 14px;

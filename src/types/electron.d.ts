@@ -132,7 +132,8 @@ export interface ElectronAPI {
   saveSetting: (key: string, value: string) => Promise<void>
   saveSettings: (settings: Record<string, string>) => Promise<void>
 
-  // Cloud SMS (PhilSMS)
+  // SMS (GSM modem with a SIM card)
+  listSmsPorts: () => Promise<SmsPort[]>
   verifySms: () => Promise<SmsStatus>
   getSmsStatus: () => Promise<SmsStatus>
   sendTestSms: (recipient: string) => Promise<{ success: boolean; message: string; id?: number }>
@@ -192,10 +193,28 @@ export interface SmsLog {
   sent_at: string | null
 }
 
+export interface SmsPort {
+  path: string
+  label: string
+}
+
 export interface SmsStatus {
   verified: boolean
-  kind: 'off' | 'simulator' | 'not_configured' | 'ok' | 'no_credits' | 'rejected' | 'timeout' | 'error' | 'unknown'
-  balance: number | null
+  kind:
+    | 'off'
+    | 'simulator'
+    | 'not_configured'
+    | 'ok'
+    | 'no_port'
+    | 'busy'
+    | 'no_response'
+    | 'no_sim'
+    | 'pin_locked'
+    | 'no_network'
+    | 'no_signal'
+    | 'timeout'
+    | 'error'
+    | 'unknown'
   message: string
   checkedAt: number
 }

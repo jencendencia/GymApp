@@ -104,7 +104,7 @@ function Kiosk({ onRefresh }: KioskProps) {
   const [guestSubmitting, setGuestSubmitting] = useState(false)
   const [guestSuccess, setGuestSuccess] = useState(false)
   const [guestCount, setGuestCount] = useState(0)
-  // Cloud SMS (PhilSMS) gateway status — kiosk status dot (PHILSMS_SETUP_GUIDE.md)
+  // SMS modem status — kiosk status dot (GSM_MODEM_SETUP_GUIDE.md)
   const [smsStatus, setSmsStatus] = useState<SmsStatus | null>(null)
   // Idle promo slideshow (P2 5.1)
   const [promoIndex, setPromoIndex] = useState(0)
@@ -186,7 +186,7 @@ function Kiosk({ onRefresh }: KioskProps) {
     loadKioskConfig()
   }, [])
 
-  // Live PhilSMS gateway status (broadcast from the main process on boot +
+  // Live GSM modem status (broadcast from the main process on boot +
   // every 60s). Shown as a small status dot on the kiosk screen.
   useEffect(() => {
     const unsubscribe = window.electronAPI.onSmsStatus((status) => setSmsStatus(status))
@@ -1899,8 +1899,8 @@ function Kiosk({ onRefresh }: KioskProps) {
 
   return (
     <div className="kiosk">
-      {/* SMS gateway status dot (PHILSMS_SETUP_GUIDE.md) — live verification
-          result for PhilSMS, broadcast from the main process. */}
+      {/* SMS modem status dot (GSM_MODEM_SETUP_GUIDE.md) — live check of the
+          SIMCom A7670E, broadcast from the main process. */}
       {smsStatus && smsStatus.kind !== 'off' && (
         <div className={`kiosk-sms-chip ${smsStatus.verified ? 'ok' : smsStatus.kind === 'simulator' ? 'idle' : 'bad'}`}>
           <span className="kiosk-sms-dot" />

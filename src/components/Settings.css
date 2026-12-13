@@ -504,7 +504,7 @@
   gap: 8px;
 }
 
-/* ── Cloud SMS (PhilSMS) gateway status pill ── */
+/* ── SMS modem status pill ── */
 .sms-status-pill {
   display: inline-flex;
   align-items: center;

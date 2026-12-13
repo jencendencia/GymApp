@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import './Settings.css'
-import { StaffUser, FingerprintStatus, SmsStatus, SmsLog } from '../types/electron'
+import { StaffUser, FingerprintStatus, SmsStatus, SmsLog, SmsPort } from '../types/electron'
 import { log } from '../lib/logger'
 import ConfirmModal from './ConfirmModal'
 import { useSettings } from '../lib/settingsContext'
@@ -36,12 +36,10 @@ interface SettingsState {
   welcomeEmailEnabled: boolean
   receiptEmailEnabled: boolean
   theme: 'dark' | 'light'
-  // Cloud SMS (PhilSMS)
+  // SMS (GSM modem with a SIM card)
   smsChannel: string
-  cloudProvider: string
-  cloudApiKey: string
-  cloudApiUsername: string
-  cloudSender: string
+  gsmPort: string
+  gsmBaud: string
   renewalSmsTemplate: string
   receiptSmsTemplate: string
 }
@@ -110,10 +108,8 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
     receiptEmailEnabled: false,
     theme: 'dark',
     smsChannel: 'off',
-    cloudProvider: 'philsms',
-    cloudApiKey: '',
-    cloudApiUsername: '',
-    cloudSender: '',
+    gsmPort: '',
+    gsmBaud: '115200',
     renewalSmsTemplate: DEFAULT_SMS_RENEWAL_TEMPLATE,
     receiptSmsTemplate: DEFAULT_SMS_RECEIPT_TEMPLATE,
   })
@@ -133,11 +129,20 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
   const passwordInputRef = useRef<HTMLInputElement>(null)
   const [waiverTemplates, setWaiverTemplates] = useState<WaiverTemplate[]>([DEFAULT_WAIVER_TEMPLATE])
   const [waiverForm, setWaiverForm] = useState<{ id: number | null; title: string; content: string }>({ id: null, title: '', content: '' })
-  // Cloud SMS (PhilSMS) state
+  // SMS (GSM modem) state
   const [smsStatus, setSmsStatus] = useState<SmsStatus | null>(null)
   const [smsBanner, setSmsBanner] = useState<BannerState>({ type: 'none' })
   const [smsTestPhone, setSmsTestPhone] = useState('')
   const [smsLogs, setSmsLogs] = useState<SmsLog[]>([])
+  const [smsPorts, setSmsPorts] = useState<SmsPort[]>([])
+
+  const loadSmsPorts = async () => {
+    try {
+      setSmsPorts(await window.electronAPI.listSmsPorts())
+    } catch {
+      /* ignore */
+    }
+  }
 
   const loadSmsLogs = async () => {
     try {
@@ -148,7 +153,7 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
     }
   }
 
-  // Live PhilSMS gateway status (broadcast from the main process on boot +
+  // Live GSM modem status (broadcast from the main process on boot +
   // every 60s, and after every Verify Connection click). Reload the outbox too,
   // since the queue worker broadcasts after each delivery tick.
   useEffect(() => {
@@ -158,6 +163,7 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
     })
     window.electronAPI.getSmsStatus().then(setSmsStatus).catch(() => {})
     loadSmsLogs()
+    loadSmsPorts()
     return unsubscribe
   }, [])
 
@@ -224,12 +230,11 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
       if (data.welcomeEmailEnabled) setSettings(prev => ({ ...prev, welcomeEmailEnabled: data.welcomeEmailEnabled === 'true' }))
       if (data.receiptEmailEnabled) setSettings(prev => ({ ...prev, receiptEmailEnabled: data.receiptEmailEnabled === 'true' }))
       if (data.theme) setSettings(prev => ({ ...prev, theme: data.theme === 'light' ? 'light' : 'dark' }))
-      // Cloud SMS (PhilSMS)
-      if (data.smsChannel) setSettings(prev => ({ ...prev, smsChannel: data.smsChannel }))
-      if (data.cloudProvider) setSettings(prev => ({ ...prev, cloudProvider: data.cloudProvider }))
-      if (data.cloudApiKey) setSettings(prev => ({ ...prev, cloudApiKey: data.cloudApiKey }))
-      if (data.cloudApiUsername) setSettings(prev => ({ ...prev, cloudApiUsername: data.cloudApiUsername }))
-      if (data.cloudSender) setSettings(prev => ({ ...prev, cloudSender: data.cloudSender }))
+      // SMS (GSM modem)
+      // 'cloud' is a value from before the GSM modem change — treat it as off.
+      if (data.smsChannel) setSettings(prev => ({ ...prev, smsChannel: data.smsChannel === 'modem' || data.smsChannel === 'simulator' ? data.smsChannel : 'off' }))
+      if (data.gsmPort) setSettings(prev => ({ ...prev, gsmPort: data.gsmPort }))
+      if (data.gsmBaud) setSettings(prev => ({ ...prev, gsmBaud: data.gsmBaud }))
       if (data.renewalSmsTemplate) setSettings(prev => ({ ...prev, renewalSmsTemplate: data.renewalSmsTemplate }))
       if (data.receiptSmsTemplate) setSettings(prev => ({ ...prev, receiptSmsTemplate: data.receiptSmsTemplate }))
       if (data.waiverTemplates) {
@@ -301,10 +306,8 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
         theme: settings.theme,
         waiverTemplates: JSON.stringify(waiverTemplates),
         smsChannel: settings.smsChannel,
-        cloudProvider: settings.cloudProvider,
-        cloudApiKey: settings.cloudApiKey,
-        cloudApiUsername: settings.cloudApiUsername,
-        cloudSender: settings.cloudSender,
+        gsmPort: settings.gsmPort,
+        gsmBaud: settings.gsmBaud,
         renewalSmsTemplate: settings.renewalSmsTemplate || DEFAULT_SMS_RENEWAL_TEMPLATE,
         receiptSmsTemplate: settings.receiptSmsTemplate || DEFAULT_SMS_RECEIPT_TEMPLATE,
       })
@@ -543,9 +546,9 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
 
   const dismissBanner = () => setBackupBanner({ type: 'none' })
 
-  // ── Cloud SMS (PhilSMS) handlers ──
+  // ── SMS (GSM modem) handlers ──
   const handleVerifySms = async () => {
-    setSmsBanner({ type: 'loading', message: settings.cloudProvider === 'telnyx' ? 'Verifying Telnyx connection...' : settings.cloudProvider === 'clicksend' ? 'Verifying ClickSend connection...' : settings.cloudProvider === 'semaphore' ? 'Verifying Semaphore connection...' : 'Verifying PhilSMS connection...' })
+    setSmsBanner({ type: 'loading', message: 'Checking the GSM modem...' })
     try {
       const status = await window.electronAPI.verifySms()
       setSmsStatus(status)
@@ -1302,8 +1305,8 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
               <div className="setting-info">
                 <span className="setting-label">Delivery Channel</span>
                 <span className="setting-description">
-                  How member text alerts are delivered. <strong>Cloud SMS API</strong> needs internet + SMS credits (PhilSMS, Semaphore, Telnyx or ClickSend);
-                  <strong> Simulator</strong> logs messages as sent without using credits (great for testing).
+                  How member text alerts are delivered. <strong>GSM modem (SIM card)</strong> sends through a SIMCom A7670E modem — no internet and no SMS credits, only text load on the SIM.
+                  <strong> Simulator</strong> logs messages as sent without using the modem (great for testing).
                 </span>
               </div>
               <select
@@ -1313,93 +1316,58 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
               >
                 <option value="off">Off</option>
                 <option value="simulator">Simulator (test only)</option>
-                <option value="cloud">Cloud SMS API (internet required)</option>
+                <option value="modem">GSM modem (SIM card)</option>
               </select>
             </div>
 
             <div className="setting-item" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 20 }}>
               <div className="setting-info">
-                <span className="setting-label">Cloud Provider</span>
-                <span className="setting-description">SMS gateway used when the delivery channel is Cloud SMS API</span>
+                <span className="setting-label">Modem Port</span>
+                <span className="setting-description">
+                  Leave on <strong>Auto-detect</strong>: the app finds the SIMCom A7670E by itself, also when Windows gives it a new COM port.
+                  Pick a port here only when you want to force one.
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <select
+                  className="input setting-select"
+                  value={settings.gsmPort}
+                  onChange={(e) => setSettings({ ...settings, gsmPort: e.target.value })}
+                  disabled={settings.smsChannel !== 'modem'}
+                >
+                  <option value="">Auto-detect (recommended)</option>
+                  {smsPorts.map(port => (
+                    <option key={port.path} value={port.path}>{port.label}</option>
+                  ))}
+                  {settings.gsmPort && !smsPorts.some(port => port.path === settings.gsmPort) && (
+                    <option value={settings.gsmPort}>{settings.gsmPort} (saved)</option>
+                  )}
+                </select>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={loadSmsPorts} title="Scan for serial ports">
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            <div className="setting-item" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 20 }}>
+              <div className="setting-info">
+                <span className="setting-label">Baud Rate</span>
+                <span className="setting-description">
+                  115200 works for the SIMCom A7670E. Change it only if the modem does not answer on the default speed.
+                </span>
               </div>
               <select
                 className="input setting-select"
-                value={settings.cloudProvider}
-                onChange={(e) => setSettings({ ...settings, cloudProvider: e.target.value })}
-                disabled={settings.smsChannel !== 'cloud'}
+                value={settings.gsmBaud}
+                onChange={(e) => setSettings({ ...settings, gsmBaud: e.target.value })}
+                disabled={settings.smsChannel !== 'modem'}
               >
-                <option value="philsms">PhilSMS (Philippines)</option>
-                <option value="semaphore">Semaphore (Philippines)</option>
-                <option value="telnyx">Telnyx</option>
-                <option value="clicksend">ClickSend (Philippines)</option>
+                <option value="115200">115200 (default)</option>
+                <option value="57600">57600</option>
+                <option value="38400">38400</option>
+                <option value="19200">19200</option>
+                <option value="9600">9600</option>
               </select>
-            </div>
-
-            {settings.cloudProvider === 'clicksend' && (
-              <div className="setting-item" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 20 }}>
-                <div className="setting-info">
-                  <span className="setting-label">API Username</span>
-                  <span className="setting-description">
-                    Your ClickSend account username (shown next to the API key under clicksend.com → API Credentials). 🔒 Stored encrypted (Windows security)
-                  </span>
-                </div>
-                <input
-                  type="text"
-                  className="input setting-input"
-                  value={settings.cloudApiUsername}
-                  onChange={(e) => setSettings({ ...settings, cloudApiUsername: e.target.value })}
-                  placeholder="ClickSend username"
-                  style={{ maxWidth: 340 }}
-                />
-              </div>
-            )}
-
-            <div className="setting-item" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 20 }}>
-              <div className="setting-info">
-                <span className="setting-label">API Key</span>
-                <span className="setting-description">
-                  {settings.cloudProvider === 'telnyx'
-                    ? 'Your Telnyx API v2 key from the Mission Control portal (telnyx.com → API Keys).'
-                    : settings.cloudProvider === 'clicksend'
-                    ? 'Your ClickSend API key from the dashboard (clicksend.com → API Credentials).'
-                    : settings.cloudProvider === 'semaphore'
-                    ? 'Your Semaphore API key from your dashboard (semaphore.co → your name in the top bar → API).'
-                    : 'Your PhilSMS API token from the dashboard (dashboard.philsms.com → API settings).'}
-                  {' '}🔒 Stored encrypted (Windows security)
-                </span>
-              </div>
-              <input
-                type="password"
-                className="input setting-input"
-                value={settings.cloudApiKey}
-                onChange={(e) => setSettings({ ...settings, cloudApiKey: e.target.value })}
-                placeholder={settings.cloudProvider === 'telnyx' ? 'KEY_xxxxxxxxxxxxxxxxxxxx' : settings.cloudProvider === 'clicksend' ? 'Paste your ClickSend API key' : settings.cloudProvider === 'semaphore' ? 'Paste your Semaphore API key' : 'Paste your PhilSMS API token'}
-                style={{ maxWidth: 340 }}
-              />
-            </div>
-
-            <div className="setting-item" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 20 }}>
-              <div className="setting-info">
-                <span className="setting-label">Sender Name / ID</span>
-                <span className="setting-description">
-                  {settings.cloudProvider === 'telnyx'
-                    ? 'Caller ID for Telnyx — use your Telnyx number (e.g. +639171234567) or an alphanumeric sender ID.'
-                    : settings.cloudProvider === 'clicksend'
-                    ? 'Optional for ClickSend — leave empty to use Smart Senders (ClickSend picks the best sender per country), or enter a dedicated number / approved alpha tag (up to 11 characters).'
-                    : settings.cloudProvider === 'semaphore'
-                    ? 'Optional for Semaphore — leave empty to use your registered Sender Name (semaphore.co → Sender Names), or enter an approved sender name (up to 11 characters).'
-                    : 'Required by PhilSMS — up to 11 characters (letters & numbers). Falls back to the gym name if empty.'}
-                </span>
-              </div>
-              <input
-                type="text"
-                className="input setting-input"
-                value={settings.cloudSender}
-                onChange={(e) => setSettings({ ...settings, cloudSender: e.target.value.toUpperCase() })}
-                placeholder={settings.cloudProvider === 'telnyx' ? '+639171234567' : settings.cloudProvider === 'clicksend' ? 'Leave empty for Smart Senders' : settings.cloudProvider === 'semaphore' ? 'Leave empty for your registered Sender Name' : 'e.g. REPCHECK'}
-                maxLength={settings.cloudProvider === 'telnyx' ? 20 : settings.cloudProvider === 'clicksend' ? 16 : 11}
-                style={{ width: 220 }}
-              />
             </div>
 
             <div className="setting-item" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 20, flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}>
@@ -1423,7 +1391,7 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
               <div className="setting-info">
                 <span className="setting-label">Payment Receipt SMS Template</span>
                 <span className="setting-description">
-                  Sent automatically to the member after every payment (new plan, renewal, top-up, auto-renewal).
+                  Sent automatically to the member after every payment (new plan, renewal, top-up).
                   Placeholders: {'{{gym}}'} {'{{name}}'} {'{{amount}}'} {'{{method}}'} {'{{type}}'} {'{{plan}}'} {'{{date}}'} {'{{ref}}'}
                 </span>
               </div>
@@ -1438,15 +1406,9 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
 
             <div className="setting-item" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 20 }}>
               <div className="setting-info">
-                <span className="setting-label">Gateway Status</span>
+                <span className="setting-label">Modem Status</span>
                 <span className="setting-description">
-                  {settings.cloudProvider === 'telnyx'
-                    ? 'Live verification of your Telnyx API key — the app checks connectivity on boot and every 60 seconds.'
-                    : settings.cloudProvider === 'clicksend'
-                    ? 'Live verification of your ClickSend credentials — the app checks the account balance on boot and every 60 seconds.'
-                    : settings.cloudProvider === 'semaphore'
-                    ? 'Live verification of your Semaphore API key — the app checks the credit balance on boot and every 60 seconds (Semaphore allows 2 account checks per minute).'
-                    : 'Live verification of your PhilSMS token — the app checks the account balance on boot and every 60 seconds.'}
+                  The app checks the modem on boot and every 60 seconds: COM port open, SIM ready, network registered and signal strength.
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1457,7 +1419,7 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
                   </span>
                 )}
                 <button type="button" className="btn btn-secondary btn-sm" onClick={handleVerifySms}>
-                  Verify Connection
+                  Check Modem
                 </button>
               </div>
             </div>
@@ -1466,7 +1428,7 @@ function Settings({ currentUser, onAppNameChange, onAppLogoChange }: { currentUs
               <div className="setting-info">
                 <span className="setting-label">Send Test SMS</span>
                 <span className="setting-description">
-                  Send a sample message to a Philippine mobile number to test the gateway, e.g. 09171234567
+                  Send a sample message to a Philippine mobile number to test the modem, e.g. 09171234567
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
