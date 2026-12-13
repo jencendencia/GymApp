@@ -51,6 +51,7 @@ the result.
 | Message | What to do |
 | --- | --- |
 | `No SMS modem found` | Plug in the modem, wait 15 seconds, then press Check Modem. |
+| `No native build was found` on startup, or `The modem driver is missing` | The install is incomplete or antivirus removed the serial driver. Uninstall REPCHECK, then install 1.5.19 or newer. If it comes back, add the REPCHECK install folder to the antivirus exceptions. |
 | `COM port COM3 not found` | You picked a fixed port that is gone. Set Modem Port back to Auto-detect. |
 | `COM port COM3 is busy` | Close the other program that uses the port (modem tools, terminal apps). |
 | `The modem ... did not answer AT commands` | Wrong port or wrong baud rate. Try the other SIMCom port, or 9600/57600/38400. |

@@ -20,7 +20,40 @@
 // Only one AT session runs at a time (the queue worker, the Settings check and
 // the test button share the port), so every call goes through a serial queue.
 
-import { SerialPort } from 'serialport'
+import type { SerialPort as SerialPortInstance } from 'serialport'
+
+// Loaded on first use, not at startup: when the native part of the serial port
+// module is missing (blocked or removed by antivirus, broken install) the app
+// still starts and Settings shows a clear message instead of a crash.
+type SerialPortCtor = typeof import('serialport').SerialPort
+let serialCtor: SerialPortCtor | null = null
+
+const DRIVER_MESSAGE =
+  'The modem driver is missing from this install. Install REPCHECK again from the setup file.'
+
+async function getSerialPort(): Promise<SerialPortCtor> {
+  if (serialCtor) return serialCtor
+  try {
+    // Plain require(): it also resolves inside the packaged app.asar archive.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('serialport') as typeof import('serialport')
+    serialCtor = mod.SerialPort
+    return serialCtor
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(`${DRIVER_MESSAGE} (${detail})`)
+  }
+}
+
+/** Null when the serial port driver is available, else a message for the UI. */
+export async function modemDriverError(): Promise<string | null> {
+  try {
+    await getSerialPort()
+    return null
+  } catch (error) {
+    return error instanceof Error ? error.message : DRIVER_MESSAGE
+  }
+}
 
 const AT_TIMEOUT_MS = 5000
 const SEND_TIMEOUT_MS = 45000
@@ -57,6 +90,7 @@ export interface ModemProbe {
 /** Serial ports the OS reports — used by Settings → SMS → COM port. */
 export async function listModemPorts(): Promise<ModemPortInfo[]> {
   try {
+    const SerialPort = await getSerialPort()
     const ports = await SerialPort.list()
     return ports
       .map((p: any) => {
@@ -93,9 +127,10 @@ class AtSession {
     timer: ReturnType<typeof setTimeout>
   } | null = null
 
-  private constructor(private port: SerialPort) {}
+  private constructor(private port: SerialPortInstance) {}
 
   static async open(path: string, baud: number): Promise<AtSession> {
+    const SerialPort = await getSerialPort()
     const port = new SerialPort({ path, baudRate: baud, autoOpen: false })
     await new Promise<void>((resolve, reject) => {
       port.open((error) => (error ? reject(error) : resolve()))

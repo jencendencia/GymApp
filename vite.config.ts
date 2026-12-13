@@ -14,7 +14,11 @@ export default defineConfig({
           build: {
             outDir: 'dist-electron',
             rollupOptions: {
-              external: ['better-sqlite3', 'koffi'],
+              // Keep native modules out of the bundle. serialport's loader looks
+              // for its prebuilt binary next to its own folder; bundled into
+              // dist-electron it finds nothing and fails with "No native build
+              // was found". Its @serialport/* helpers must stay out too.
+              external: ['better-sqlite3', 'koffi', 'serialport', /^@serialport\//, 'node-gyp-build'],
             },
           },
         },

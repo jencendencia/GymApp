@@ -20,7 +20,7 @@
 
 import { BrowserWindow } from 'electron'
 import type Database from 'better-sqlite3'
-import { clearModemPortCache, findModemPort, listModemPorts, probeModem, sendSmsModem, type ModemPortInfo, type ModemProbe } from './gsm-modem'
+import { clearModemPortCache, findModemPort, listModemPorts, modemDriverError, probeModem, sendSmsModem, type ModemPortInfo, type ModemProbe } from './gsm-modem'
 
 const MAX_ATTEMPTS = 5
 const POLL_MS = 1000
@@ -196,7 +196,13 @@ export async function verifySmsConnection(): Promise<SmsStatus> {
   // An empty port means auto-detect: find the modem each time it is needed.
   const port = cfg.port || (await findModemPort(cfg.baud))
   if (!port) {
-    return { verified: false, kind: 'no_port', message: 'No SMS modem found — plug in the SIMCom A7670E and check the USB cable', checkedAt }
+    const driver = await modemDriverError()
+    return {
+      verified: false,
+      kind: 'no_port',
+      message: driver || 'No SMS modem found — plug in the SIMCom A7670E and check the USB cable',
+      checkedAt,
+    }
   }
   const probe = await probeModem(port, cfg.baud)
   if (!probe.ok) clearModemPortCache()
@@ -222,7 +228,8 @@ export async function sendSmsNow(
   }
   const port = cfg.port || (await findModemPort(cfg.baud))
   if (!port) {
-    return { ok: false, error: 'No SMS modem found — plug in the SIMCom A7670E and check the USB cable' }
+    const driver = await modemDriverError()
+    return { ok: false, error: driver || 'No SMS modem found — plug in the SIMCom A7670E and check the USB cable' }
   }
 
   const result = await sendSmsModem({ port, baud: cfg.baud }, recipient, message)
